@@ -3845,7 +3845,17 @@ body.paytrack-user-mode #attendance-portal-shell{
     function shareMode(fn) { __shareAt = Date.now(); try { fn(); } catch (e) { __shareAt = 0; throw e; } }
     function outputDoc(win, onDone) {
       if (__shareAt && Date.now() - __shareAt < 20000) { __shareAt = 0; sharePdfFromWindow(win, onDone); return; }
+      if (isMobileDevice()) { sharePdfFromWindow(win, onDone, true); return; }   // phones cannot print from a hidden frame: make a PDF and open it
       win.focus(); win.print();
+    }
+    function isMobileDevice() {
+      try { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform)); } catch (_) { return false; }
+    }
+    function openPdfForPrint(file) {
+      const url = URL.createObjectURL(file);
+      const w = window.open(url, '_blank');
+      if (!w) location.href = url;   // popup blocked / installed app: open in the same view
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
     }
     function sharePdfToast(msg, ms) {
       let t = document.getElementById('sharePdfToast');
@@ -3931,19 +3941,20 @@ body.paytrack-user-mode #attendance-portal-shell{
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
       document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
     }
-    function showSendPdfDialog(file, title) {
+    function showSendPdfDialog(file, title, printMode) {
       const ov = document.createElement('div');
       ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px';
-      ov.innerHTML = '<div style="background:#fff;border-radius:16px;padding:20px;max-width:360px;width:100%;font-family:Arial,sans-serif;text-align:center"><div style="font-weight:800;font-size:16px;margin-bottom:6px">PDF ready</div><div style="font-size:13px;color:#475569;margin-bottom:14px">Tap the button, then choose WhatsApp.</div><button id="spSend" style="width:100%;background:#16a34a;color:#fff;border:0;border-radius:10px;padding:12px;font-weight:700;font-size:14px;margin-bottom:8px">Send via WhatsApp / Share</button><button id="spSave" style="width:100%;background:#e2e8f0;border:0;border-radius:10px;padding:10px;font-weight:600;font-size:13px;margin-bottom:8px">Save PDF to device</button><button id="spClose" style="background:none;border:0;color:#64748b;font-size:13px">Close</button></div>';
+      ov.innerHTML = '<div style="background:#fff;border-radius:16px;padding:20px;max-width:360px;width:100%;font-family:Arial,sans-serif;text-align:center"><div style="font-weight:800;font-size:16px;margin-bottom:6px">PDF ready</div><div style="font-size:13px;color:#475569;margin-bottom:14px">Tap the button, then choose WhatsApp.</div>' + (printMode ? '<button id="spOpen" style="width:100%;background:#2563eb;color:#fff;border:0;border-radius:10px;padding:12px;font-weight:700;font-size:14px;margin-bottom:8px">Open PDF to Print</button>' : '') + '<button id="spSend" style="width:100%;background:#16a34a;color:#fff;border:0;border-radius:10px;padding:12px;font-weight:700;font-size:14px;margin-bottom:8px">Send via WhatsApp / Share</button><button id="spSave" style="width:100%;background:#e2e8f0;border:0;border-radius:10px;padding:10px;font-weight:600;font-size:13px;margin-bottom:8px">Save PDF to device</button><button id="spClose" style="background:none;border:0;color:#64748b;font-size:13px">Close</button></div>';
       document.body.appendChild(ov);
       ov.querySelector('#spClose').onclick = () => ov.remove();
+      const op = ov.querySelector('#spOpen'); if (op) op.onclick = () => openPdfForPrint(file);
       ov.querySelector('#spSave').onclick = () => downloadBlob(file, file.name);
       ov.querySelector('#spSend').onclick = async () => {
         try { await navigator.share({ files: [file], title }); ov.remove(); }
         catch (e) { if (e && e.name !== 'AbortError') { downloadBlob(file, file.name); sharePdfToast('Sharing is not available here — PDF saved; attach it in WhatsApp.', 6000); } }
       };
     }
-    async function sharePdfFromWindow(win, onDone) {
+    async function sharePdfFromWindow(win, onDone, printMode) {
       const frame = win.frameElement;
       const cleanup = () => { try { if (frame && frame.parentNode) frame.parentNode.removeChild(frame); } catch (_) {} if (onDone) onDone(); };
       try {
@@ -3952,6 +3963,7 @@ body.paytrack-user-mode #attendance-portal-shell{
         const name = pdfFileName(win), title = win.document.title || 'PayTrack';
         const file = new File([blob], name, { type: 'application/pdf' });
         cleanup();
+        if (printMode) { sharePdfToast('', 1); showSendPdfDialog(file, title, true); return; }
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           try { await navigator.share({ files: [file], title }); sharePdfToast('Shared ✓', 2000); }
           catch (e) {
